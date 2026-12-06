@@ -1,0 +1,28 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>NaCite | Conductivity evidence review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#162d32;background:#f5f5ed;font:16px/1.5 "Segoe UI",sans-serif}main{max-width:1000px;margin:auto;padding:32px 24px 60px}header{border-top:5px solid #197363;padding-top:18px;margin-bottom:24px}h1{font:700 42px/1 Georgia,serif;margin:0 0 10px}h2{font:600 25px Georgia,serif}label{display:block;font-weight:650;margin:14px 0 4px}input[type=text],textarea,select{padding:10px 12px;width:100%;font:inherit;border:1px solid #849993;border-radius:4px;background:white}textarea{min-height:135px}button{padding:9px 16px;border:1px solid #40645e;background:white;color:#14423c;border-radius:5px;font-weight:650;cursor:pointer;margin:5px 7px 5px 0}button.primary{background:#155d52;color:white}button:disabled{opacity:.5;cursor:default}#status{min-height:24px}article{background:white;border:1px solid #bdcec6;border-left:4px solid #278877;margin:12px 0;padding:15px 18px}article.hold{border-left-color:#b28c36}article h3{margin:0}blockquote{margin:10px 0;font:18px/1.45 Georgia,serif}small{color:#415451}#actions{display:flex;flex-wrap:wrap;align-items:center}.guide{max-width:74ch}
+</style><main><header><h1>NaCite</h1><div>Sodium-ion conductivity evidence checker</div></header>
+<p class="guide">Paste an electrolyte passage and review each reported measurement alongside its original sentence. Accepted records retain the source and character offsets.</p>
+<label for="source">Source or DOI</label><input id="source" type="text" placeholder="Paper DOI, page number or dataset label">
+<label for="passage">Source passage</label><textarea id="passage" maxlength="12000"></textarea>
+<div id="actions"><button id="sample">Load synthetic example</button><button class="primary" id="local">Check locally</button><button id="chutes">Send passage to Chutes SN64</button></div>
+<small>Local checks run on your machine. The Chutes button sends the passage to the hosted model using the server’s configured credentials.</small>
+<p id="status" role="status"></p><section id="results"></section><button id="export" disabled>Export accepted records (JSON)</button>
+</main><script>
+const byId=id=>document.getElementById(id);
+let rows=[],snapshot='',source='',serial=0;
+const accepted=new Set();
+function reset(){serial++;rows=[];accepted.clear();byId('results').replaceChildren();byId('status').textContent='';byId('export').disabled=true;}
+function add(parent,tag,content){const node=document.createElement(tag);node.textContent=content;parent.append(node);return node;}
+function draw(){const box=byId('results');box.replaceChildren();rows.forEach((r,i)=>{const card=add(box,'article','');card.className=r.status;
+add(card,'h3',r.material||'Unresolved measurement');add(card,'blockquote',r.quote);
+if(r.s_per_cm!==null)add(card,'div',r.reported+' → '+r.relation+' '+r.s_per_cm+' S/cm · '+(r.temperature||'Temperature not reported'));
+add(card,'small',r.mode+' · offsets ['+r.start+', '+r.end+') · '+r.note);
+if(r.status==='review'){const label=add(card,'label','');const checkbox=document.createElement('input');checkbox.type='checkbox';label.append(checkbox,document.createTextNode(' Accept this measurement'));checkbox.onchange=()=>{if(checkbox.checked)accepted.add(i);else accepted.delete(i);byId('export').disabled=!accepted.size;};}});}
+byId('sample').onclick=async()=>{reset();byId('source').value='Synthetic teaching example';byId('passage').value=await (await fetch('/example')).text();};
+byId('passage').oninput=byId('source').oninput=reset;
+async function check(mode){reset();const ticket=serial;snapshot=byId('passage').value;source=byId('source').value.trim();if(!source||!snapshot.trim()){byId('status').textContent='Enter a source and passage first.';return;}
+byId('status').textContent='Checking…';try{const response=await fetch('/'+mode,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:snapshot})});const data=await response.json();if(ticket!==serial)return;if(!response.ok)throw Error(data.error||'Request failed');rows=data;draw();byId('status').textContent=rows.length+' candidate sentences · '+rows.filter(r=>r.status==='review').length+' available for review';}catch(e){if(ticket===serial)byId('status').textContent=e.message;}}
+byId('local').onclick=()=>check('local');byId('chutes').onclick=()=>check('chutes');
+byId('export').onclick=()=>{const data={source,passage:snapshot,records:[...accepted].map(i=>({...rows[i],decision:'accepted'}))};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='nacite-evidence.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+</script></html>
